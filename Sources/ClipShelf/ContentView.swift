@@ -476,7 +476,7 @@ struct ContentView: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.orange)
                 Text(PastePermission.supportsPerTargetControl
-                     ? "Click Allow All Apps for one-time access across every app, or set this app to Always in Open Settings."
+                     ? "Click Open Settings -> ClipShelf -> (+) -> Override System Protections (for all apps), or set this app to Always."
                      : "1. Click Open Settings -> turn ClipShelf ON.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
@@ -691,7 +691,7 @@ struct ContentView: View {
                         }
                     }
                     Text(PastePermission.supportsPerTargetControl
-                         ? "Use Allow All Apps once so every app works automatically, or set apps from Ask First to Always in Manage Apps."
+                         ? "In System & App Protection Override -> ClipShelf: click (+) -> Override System Protections for all apps, or change apps from Ask First to Always."
                          : "Opens Accessibility settings. Toggle ClipShelf ON to enable click-to-paste.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -784,9 +784,9 @@ struct ContentView: View {
                         }
                         if PastePermission.supportsPerTargetControl {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text("• Automatic (Recommended): Click Allow All Apps below and approve once so ClipShelf can paste into every app.")
-                                Text("• Manual per-app: Click Open Settings -> click ClipShelf -> change apps from Ask First to Always -> Done.")
-                                    .foregroundStyle(.tertiary)
+                                Text("1. Click Open Settings (or Allow All Apps) below.")
+                                Text("2. Click ClipShelf in System & App Protection Override.")
+                                Text("3. For all apps: click (+) -> Override System Protections. Or change specific apps from Ask First to Always -> Done.")
                             }
                             .font(.caption2)
                             .foregroundStyle(.secondary)

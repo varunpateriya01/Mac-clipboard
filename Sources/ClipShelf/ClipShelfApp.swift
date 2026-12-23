@@ -300,7 +300,12 @@ final class Agent: NSObject, NSApplicationDelegate {
 
     func requestAllAppsPermission() {
         closeAll()
-        _ = PastePermission.requestAllAppsAccess()
+        let allowed = PastePermission.requestAllAppsAccess()
+        if !allowed {
+            if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+                NSWorkspace.shared.open(url)
+            }
+        }
     }
 
     func requestAccessibilityPermission() {
