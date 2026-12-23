@@ -23,7 +23,7 @@ public final class AppUpdater: ObservableObject {
     @Published public private(set) var installedCommit = ""
     @Published public private(set) var remoteCommit = ""
 
-    public static let defaultCheckInterval: TimeInterval = 24 * 60 * 60
+    public nonisolated static let defaultCheckInterval: TimeInterval = 24 * 60 * 60
 
     private let queue = DispatchQueue(label: "ClipShelf.updater", qos: .utility)
     private let overrideBuildInfo: BuildInfo?
