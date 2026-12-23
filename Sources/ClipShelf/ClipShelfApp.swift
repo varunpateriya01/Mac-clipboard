@@ -44,14 +44,6 @@ private final class Popup: NSPanel {
         super.orderOut(sender)
         onHide?()
     }
-    override func resignKey() {
-        super.resignKey()
-        // Keep open if a child window/sheet is temporarily key.
-        if let keyWin = NSApp.keyWindow, (keyWin.sheetParent === self || (childWindows ?? []).contains(keyWin)) {
-            return
-        }
-        orderOut(nil)
-    }
 }
 
 @MainActor
@@ -62,6 +54,7 @@ final class Agent: NSObject, NSApplicationDelegate {
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var activationObserver: NSObjectProtocol?
+    private var outsideClickMonitor: Any?
     private var lastExternalApp: NSRunningApplication?
 
     private lazy var panel: Popup = {
@@ -80,6 +73,7 @@ final class Agent: NSObject, NSApplicationDelegate {
         window.level = .floating
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.onHide = { [weak self] in
+            self?.removeOutsideClickMonitor()
             self?.ui.isVisible = false
             self?.monitor.setWindowVisible(false)
             self?.ui.dismissOverlays()
@@ -185,6 +179,26 @@ final class Agent: NSObject, NSApplicationDelegate {
         monitor.setWindowVisible(true)
         ui.focusRequest = UUID()
         panel.makeKeyAndOrderFront(nil)
+        installOutsideClickMonitor()
+    }
+
+    private func installOutsideClickMonitor() {
+        removeOutsideClickMonitor()
+        outsideClickMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.panel.isVisible else { return }
+                if !self.panel.frame.contains(NSEvent.mouseLocation) {
+                    self.panel.orderOut(nil)
+                }
+            }
+        }
+    }
+
+    private func removeOutsideClickMonitor() {
+        if let outsideClickMonitor {
+            NSEvent.removeMonitor(outsideClickMonitor)
+            self.outsideClickMonitor = nil
+        }
     }
 
     func closeAll() {
@@ -206,7 +220,9 @@ final class Agent: NSObject, NSApplicationDelegate {
             rememberFrontmostExternalApp()
         }
         let targetApp = lastExternalApp
-        closeAll()
+        if ui.closeOnCopy {
+            closeAll()
+        }
 
         if let targetApp {
             if NSApp.isActive {
@@ -266,6 +282,7 @@ final class Agent: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        removeOutsideClickMonitor()
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
         }
