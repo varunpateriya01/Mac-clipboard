@@ -15,7 +15,7 @@ sh build.sh
 target="$HOME/Applications/ClipShelf.app"
 mkdir -p "$HOME/Applications"
 if pgrep -u "$(id -u)" -x ClipShelf >/dev/null; then
-    osascript -e 'tell application id "local.clipshelf.ClipShelf" to quit'
+    osascript -e 'tell application id "local.clipshelf.ClipShelf" to quit' >/dev/null 2>&1 || pkill -TERM -u "$(id -u)" -x ClipShelf || true
     attempts=0
     while pgrep -u "$(id -u)" -x ClipShelf >/dev/null; do
         attempts=$((attempts + 1))
@@ -30,3 +30,4 @@ ditto ClipShelf.app "$target"
 codesign --verify --strict "$target"
 open "$target"
 echo "Look for the clipboard icon near the clock. Approve Login Items if macOS asks."
+echo "For click-to-paste, allow ClipShelf in System Settings -> Privacy & Security -> Accessibility (if updating, re-toggle it there)."

@@ -1,5 +1,7 @@
-import SwiftUI
+import ApplicationServices
 import Carbon
+import ClipShelfCore
+import SwiftUI
 
 @main
 @MainActor
@@ -7,18 +9,45 @@ struct ClipShelfApp: App {
     @NSApplicationDelegateAdaptor(Agent.self) private var agent
 
     var body: some Scene {
-        MenuBarExtra("ClipShelf", systemImage: "doc.on.clipboard") {
-            ContentView(monitor: agent.monitor)
+        MenuBarExtra {
+            ContentView(
+                monitor: agent.monitor,
+                ui: agent.ui,
+                onClose: { agent.closeAll() },
+                onPaste: { agent.pasteIntoActiveApp() },
+                onRequestAccessibility: { agent.requestAccessibilityPermission() },
+                onRevealApp: { agent.revealAppInFinder() }
+            )
+        } label: {
+            MenuBarIcon(monitor: agent.monitor)
         }
         .menuBarExtraStyle(.window)
     }
 }
 
+private struct MenuBarIcon: View {
+    @ObservedObject var monitor: ClipboardMonitor
+
+    var body: some View {
+        Image(systemName: monitor.isPaused ? "pause.circle" : "doc.on.clipboard")
+            .accessibilityLabel(monitor.isPaused ? "ClipShelf (Paused)" : "ClipShelf")
+    }
+}
+
 private final class Popup: NSPanel {
+    var onHide: (() -> Void)?
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { orderOut(nil) }
+    override func orderOut(_ sender: Any?) {
+        super.orderOut(sender)
+        onHide?()
+    }
     override func resignKey() {
         super.resignKey()
+        // Keep open if a child window/sheet is temporarily key.
+        if let keyWin = NSApp.keyWindow, (keyWin.sheetParent === self || (childWindows ?? []).contains(keyWin)) {
+            return
+        }
         orderOut(nil)
     }
 }
@@ -26,54 +55,211 @@ private final class Popup: NSPanel {
 @MainActor
 final class Agent: NSObject, NSApplicationDelegate {
     let monitor = ClipboardMonitor()
+    let ui = MenuState()
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
+    private var activationObserver: NSObjectProtocol?
+    private var lastExternalApp: NSRunningApplication?
+
     private lazy var panel: Popup = {
-        let window = Popup(contentRect: NSRect(x: 0, y: 0, width: 370, height: 460),
-                           styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView],
-                           backing: .buffered, defer: false)
+        let window = Popup(
+            contentRect: NSRect(x: 0, y: 0, width: 410, height: 520),
+            styleMask: [.nonactivatingPanel, .titled, .fullSizeContentView, .resizable],
+            backing: .buffered,
+            defer: false
+        )
+        window.minSize = NSSize(width: 360, height: 420)
+        window.maxSize = NSSize(width: 640, height: 780)
         window.titleVisibility = .hidden
         window.titlebarAppearsTransparent = true
+        window.isOpaque = false
+        window.backgroundColor = .clear
         window.level = .floating
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
-        window.contentView = NSHostingView(rootView: ContentView(monitor: monitor))
+        window.onHide = { [weak self] in
+            self?.ui.isVisible = false
+            self?.monitor.setWindowVisible(false)
+            self?.ui.dismissOverlays()
+        }
+        window.contentView = NSHostingView(
+            rootView: ContentView(
+                monitor: monitor,
+                ui: ui,
+                onClose: { [weak self] in self?.closeAll() },
+                onPaste: { [weak self] in self?.pasteIntoActiveApp() ?? false },
+                onRequestAccessibility: { [weak self] in self?.requestAccessibilityPermission() },
+                onRevealApp: { [weak self] in self?.revealAppInFinder() }
+            )
+        )
         return window
     }()
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
         LoginStartup.configure()
-        var type = EventTypeSpec(eventClass: OSType(kEventClassKeyboard),
-                                 eventKind: UInt32(kEventHotKeyPressed))
+        ui.syncSettings(to: monitor)
+        rememberFrontmostExternalApp()
+
+        // Event-driven tracking of the last active external app (0% polling energy).
+        activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didActivateApplicationNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] note in
+            let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+            MainActor.assumeIsolated {
+                guard let self, let app, app.bundleIdentifier != Bundle.main.bundleIdentifier else { return }
+                self.lastExternalApp = app
+            }
+        }
+
+        var type = EventTypeSpec(
+            eventClass: OSType(kEventClassKeyboard),
+            eventKind: UInt32(kEventHotKeyPressed)
+        )
         let status = InstallEventHandler(GetApplicationEventTarget(), { _, event, context in
             guard let context, let event else { return OSStatus(eventNotHandledErr) }
             var key = EventHotKeyID()
-            guard GetEventParameter(event, EventParamName(kEventParamDirectObject),
-                EventParamType(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size,
-                nil, &key) == noErr, key.signature == 0x43534846, key.id == 1
+            guard GetEventParameter(
+                event,
+                EventParamName(kEventParamDirectObject),
+                EventParamType(typeEventHotKeyID),
+                nil,
+                MemoryLayout<EventHotKeyID>.size,
+                nil,
+                &key
+            ) == noErr, key.signature == 0x43534846, key.id == 1
             else { return OSStatus(eventNotHandledErr) }
             MainActor.assumeIsolated {
                 Unmanaged<Agent>.fromOpaque(context).takeUnretainedValue().toggle()
             }
             return noErr
         }, 1, &type, Unmanaged.passUnretained(self).toOpaque(), &handler)
-        guard status == noErr else { monitor.shortcutUnavailable = true; return }
-        monitor.shortcutUnavailable = RegisterEventHotKey(UInt32(kVK_ANSI_V),
-            UInt32(cmdKey | optionKey), EventHotKeyID(signature: 0x43534846, id: 1),
-            GetApplicationEventTarget(), 0, &hotKey) != noErr
+
+        guard status == noErr else {
+            monitor.shortcutUnavailable = true
+            return
+        }
+        monitor.shortcutUnavailable = RegisterEventHotKey(
+            UInt32(kVK_ANSI_V),
+            UInt32(cmdKey | optionKey),
+            EventHotKeyID(signature: 0x43534846, id: 1),
+            GetApplicationEventTarget(),
+            0,
+            &hotKey
+        ) != noErr
     }
 
-    private func toggle() {
-        if panel.isVisible { panel.orderOut(nil); return }
+    private func rememberFrontmostExternalApp() {
+        if let app = NSWorkspace.shared.frontmostApplication,
+           app.bundleIdentifier != Bundle.main.bundleIdentifier {
+            lastExternalApp = app
+        }
+    }
+
+    func toggle() {
+        if panel.isVisible {
+            panel.orderOut(nil)
+            return
+        }
+        rememberFrontmostExternalApp()
+        monitor.poll()
+        monitor.expireIfNeeded()
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
             let frame = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(x: frame.midX - panel.frame.width / 2,
-                                         y: frame.midY - panel.frame.height / 2))
+            panel.setFrameOrigin(NSPoint(
+                x: frame.midX - panel.frame.width / 2,
+                y: frame.midY - panel.frame.height / 2
+            ))
         }
+        ui.isVisible = true
+        monitor.setWindowVisible(true)
+        ui.focusRequest = UUID()
         panel.makeKeyAndOrderFront(nil)
     }
 
+    func closeAll() {
+        ui.dismissOverlays()
+        panel.orderOut(nil)
+        for window in NSApp.windows where window !== panel && window.isVisible && window.level != .statusBar {
+            if window.isKeyWindow || window.className.contains("MenuBarExtra") {
+                window.orderOut(nil)
+            }
+        }
+    }
+
+    func canPostEvents() -> Bool {
+        CGPreflightPostEventAccess() || AXIsProcessTrusted()
+    }
+
+    func pasteIntoActiveApp() -> Bool {
+        if lastExternalApp == nil || lastExternalApp?.isTerminated == true {
+            rememberFrontmostExternalApp()
+        }
+        let targetApp = lastExternalApp
+        closeAll()
+
+        if let targetApp {
+            if NSApp.isActive {
+                if #available(macOS 14.0, *) {
+                    NSApp.yieldActivation(to: targetApp)
+                }
+            }
+            targetApp.activate()
+        }
+
+        guard canPostEvents() else {
+            return false
+        }
+
+        dispatchPasteWhenActive(targetApp: targetApp, attemptsRemaining: 12)
+        return true
+    }
+
+    private func dispatchPasteWhenActive(targetApp: NSRunningApplication?, attemptsRemaining: Int) {
+        if let targetApp, !targetApp.isActive, attemptsRemaining > 0 {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in
+                self?.dispatchPasteWhenActive(targetApp: targetApp, attemptsRemaining: attemptsRemaining - 1)
+            }
+            return
+        }
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            // Private event source prevents physical modifier keys (e.g. Option from ⌥⌘V)
+            // from leaking into the synthesized ⌘V keystroke.
+            guard let source = CGEventSource(stateID: .privateState),
+                  let cmdDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Command), keyDown: true),
+                  let vDown = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: true),
+                  let vUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_ANSI_V), keyDown: false),
+                  let cmdUp = CGEvent(keyboardEventSource: source, virtualKey: CGKeyCode(kVK_Command), keyDown: false) else {
+                return
+            }
+            vDown.flags = .maskCommand
+            vUp.flags = .maskCommand
+            cmdDown.post(tap: .cgSessionEventTap)
+            vDown.post(tap: .cgSessionEventTap)
+            vUp.post(tap: .cgSessionEventTap)
+            cmdUp.post(tap: .cgSessionEventTap)
+        }
+    }
+
+    func requestAccessibilityPermission() {
+        closeAll()
+        _ = CGRequestPostEventAccess()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func revealAppInFinder() {
+        closeAll()
+        NSWorkspace.shared.activateFileViewerSelecting([Bundle.main.bundleURL])
+    }
+
     func applicationWillTerminate(_ notification: Notification) {
+        if let activationObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)
+        }
         if let hotKey { UnregisterEventHotKey(hotKey) }
         if let handler { RemoveEventHandler(handler) }
         monitor.flush()

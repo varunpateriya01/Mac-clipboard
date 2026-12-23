@@ -4,5 +4,15 @@ import PackageDescription
 let package = Package(
     name: "ClipShelf",
     platforms: [.macOS(.v14)],
-    targets: [.executableTarget(name: "ClipShelf")]
+    targets: [
+        .target(
+            name: "ClipShelfCore",
+            path: "Sources/ClipShelfCore"
+        ),
+        .executableTarget(
+            name: "ClipShelf",
+            dependencies: ["ClipShelfCore"],
+            path: "Sources/ClipShelf"
+        ),
+    ]
 )
