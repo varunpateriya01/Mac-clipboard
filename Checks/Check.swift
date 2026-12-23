@@ -220,6 +220,7 @@ struct Check {
             rev1.waitUntilExit()
             let sha1 = String(data: p1.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)!.trimmingCharacters(in: .whitespacesAndNewlines)
 
+            precondition(AppUpdater.defaultCheckInterval == 24 * 60 * 60)
             let updater = AppUpdater(buildInfo: AppUpdater.BuildInfo(repoPath: work.path, branch: "main", commit: sha1))
             updater.startAutoChecking(interval: 0.15, initialDelay: 0.02)
             defer { updater.stopAutoChecking() }

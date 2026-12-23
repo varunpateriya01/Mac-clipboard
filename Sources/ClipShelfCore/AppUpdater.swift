@@ -23,10 +23,12 @@ public final class AppUpdater: ObservableObject {
     @Published public private(set) var installedCommit = ""
     @Published public private(set) var remoteCommit = ""
 
+    public static let defaultCheckInterval: TimeInterval = 24 * 60 * 60
+
     private let queue = DispatchQueue(label: "ClipShelf.updater", qos: .utility)
     private let overrideBuildInfo: BuildInfo?
     private var lastCheck: Date = .distantPast
-    private var checkMinInterval: TimeInterval = 20
+    private var checkMinInterval: TimeInterval = defaultCheckInterval * 0.9
     private var autoCheckTask: Task<Void, Never>?
     private var wakeObserver: NSObjectProtocol?
 
@@ -37,13 +39,16 @@ public final class AppUpdater: ObservableObject {
         }
     }
 
-    public func startAutoChecking(interval: TimeInterval = 60, initialDelay: TimeInterval = 2.0) {
+    public func startAutoChecking(
+        interval: TimeInterval = AppUpdater.defaultCheckInterval,
+        initialDelay: TimeInterval = 2.0
+    ) {
         stopAutoChecking()
         guard isConfigured else { return }
 
         let baseInterval = max(0.1, interval)
         let startupDelay = max(0, initialDelay)
-        checkMinInterval = min(20, baseInterval * 0.5)
+        checkMinInterval = baseInterval >= 60 ? baseInterval * 0.9 : baseInterval * 0.5
 
         autoCheckTask = Task { @MainActor [weak self] in
             if startupDelay > 0 {
@@ -52,11 +57,8 @@ public final class AppUpdater: ObservableObject {
             while !Task.isCancelled {
                 guard let self, !self.updateAvailable else { break }
                 self.checkForUpdates()
-                let step = (ProcessInfo.processInfo.isLowPowerModeEnabled && baseInterval >= 30)
-                    ? max(baseInterval * 3, 180)
-                    : baseInterval
-                let tol = min(step * 0.35, 25)
-                try? await Task.sleep(for: .seconds(step), tolerance: .seconds(tol))
+                let tol = min(baseInterval * 0.1, 600)
+                try? await Task.sleep(for: .seconds(baseInterval), tolerance: .seconds(tol))
             }
         }
 
