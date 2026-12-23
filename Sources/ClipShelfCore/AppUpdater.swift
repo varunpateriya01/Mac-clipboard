@@ -189,9 +189,9 @@ public final class AppUpdater: ObservableObject {
         let logHandle = try FileHandle(forWritingTo: logURL)
 
         let proc = Process()
-        proc.executableURL = URL(fileURLWithPath: "/bin/sh")
+        proc.executableURL = URL(fileURLWithPath: "/usr/bin/nohup")
         proc.currentDirectoryURL = URL(fileURLWithPath: repoPath)
-        proc.arguments = ["install.sh"]
+        proc.arguments = ["/bin/sh", "install.sh"]
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
         proc.environment = env
