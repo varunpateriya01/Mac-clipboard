@@ -10,10 +10,10 @@ Already cloned the repo? Open Terminal in the repo folder and run **one command*
 sh install.sh
 ```
 
-Starting from GitHub? Copy the URL from **Code → HTTPS**. Replace `REPO_URL` below with that URL and run this in Terminal instead.
+Starting from GitHub? Paste this command into Terminal to download and install ClipShelf.
 
 ```sh
-git clone REPO_URL ClipShelf && cd ClipShelf && sh install.sh
+git clone https://github.com/varunpateriya01/Mac-clipboard.git ClipShelf && cd ClipShelf && sh install.sh
 ```
 
 The installer builds, installs and opens ClipShelf. Look for the clipboard icon near the clock. **Launch at Login is on by default** on first launch. Approve it if macOS asks. You can switch it off in the clipboard menu.
