@@ -372,7 +372,7 @@ struct ContentView: View {
                             Text("Quick Tips")
                                 .font(.caption2.weight(.semibold))
                                 .foregroundStyle(.secondary)
-                            Text("• Click an item (or press ↩ / ⌘1–9) to paste into your active app.")
+                            Text("• Click an item (or press ↩ / ⌘1–9) to paste repeatedly; press Esc or click outside to close.")
                                 .font(.caption2)
                                 .foregroundStyle(.tertiary)
                             Text("• Click 👁 to preview full text/images, or 📌 (⌘P) to pin items.")
@@ -610,7 +610,7 @@ struct ContentView: View {
                 }
 
                 Toggle("Paste directly on click", isOn: $ui.autoPaste)
-                Toggle("Close popup after copy", isOn: $ui.closeOnCopy)
+                Toggle("Close popup after copy / paste", isOn: $ui.closeOnCopy)
                 Toggle("Move copied item to top", isOn: $ui.promoteOnCopy)
             }
             .formStyle(.grouped)
@@ -1106,7 +1106,7 @@ final class MenuState: ObservableObject {
     private static let maxItemsKey = "ClipShelfMaxItems"
     private static let retentionKey = "ClipShelfRetentionHours"
     private static let autoPasteKey = "ClipShelfAutoPaste"
-    private static let closeOnCopyKey = "ClipShelfCloseOnCopy"
+    private static let closeOnCopyKey = "ClipShelfCloseAfterAction"
     private static let promoteOnCopyKey = "ClipShelfPromoteOnCopy"
     private static let setupCompletedKey = "ClipShelfDidCompleteSetup"
 
@@ -1166,7 +1166,7 @@ final class MenuState: ObservableObject {
         maxItems = storedMax > 0 ? storedMax : ClipboardStore.defaultMaxItems
         retentionHours = defaults.object(forKey: Self.retentionKey) != nil ? defaults.integer(forKey: Self.retentionKey) : 24
         autoPaste = defaults.object(forKey: Self.autoPasteKey) != nil ? defaults.bool(forKey: Self.autoPasteKey) : true
-        closeOnCopy = defaults.object(forKey: Self.closeOnCopyKey) != nil ? defaults.bool(forKey: Self.closeOnCopyKey) : true
+        closeOnCopy = defaults.object(forKey: Self.closeOnCopyKey) != nil ? defaults.bool(forKey: Self.closeOnCopyKey) : false
         promoteOnCopy = defaults.object(forKey: Self.promoteOnCopyKey) != nil ? defaults.bool(forKey: Self.promoteOnCopyKey) : true
     }
 
