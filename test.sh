@@ -12,6 +12,7 @@ swiftc -parse-as-library \
     Sources/ClipShelfCore/ClipboardItem.swift \
     Sources/ClipShelfCore/ClipboardStore.swift \
     Sources/ClipShelfCore/ClipboardMonitor.swift \
+    Sources/ClipShelfCore/PastePermission.swift \
     -o "$tmp_dir/clipshelf_check"
 "$tmp_dir/clipshelf_check"
 

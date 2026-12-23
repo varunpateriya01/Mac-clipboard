@@ -17,6 +17,7 @@ struct ClipShelfApp: App {
                 onClose: { agent.closeAll() },
                 onPaste: { agent.pasteIntoActiveApp() },
                 onRequestAccessibility: { agent.requestAccessibilityPermission() },
+                onRequestAllApps: { agent.requestAllAppsPermission() },
                 onOpenLoginItems: { agent.openLoginItemsSettings() },
                 onRevealApp: { agent.revealAppInFinder() }
             )
@@ -100,6 +101,7 @@ final class Agent: NSObject, NSApplicationDelegate {
                 onClose: { [weak self] in self?.closeAll() },
                 onPaste: { [weak self] in self?.pasteIntoActiveApp() ?? false },
                 onRequestAccessibility: { [weak self] in self?.requestAccessibilityPermission() },
+                onRequestAllApps: { [weak self] in self?.requestAllAppsPermission() },
                 onOpenLoginItems: { [weak self] in self?.openLoginItemsSettings() },
                 onRevealApp: { [weak self] in self?.revealAppInFinder() }
             )
@@ -226,12 +228,7 @@ final class Agent: NSObject, NSApplicationDelegate {
     }
 
     func canPostEvents(to targetApp: NSRunningApplication? = nil) -> Bool {
-        if #available(macOS 27.3, *), let bundleID = targetApp?.bundleIdentifier {
-            return AXIsProcessTrustedWithOptions([
-                kAXTrustedCheckOptionTargetBundleIdentifier: bundleID
-            ] as CFDictionary)
-        }
-        return CGPreflightPostEventAccess() || AXIsProcessTrusted()
+        PastePermission.canPostEvents(to: targetApp?.bundleIdentifier)
     }
 
     func pasteIntoActiveApp() -> Bool {
@@ -299,6 +296,11 @@ final class Agent: NSObject, NSApplicationDelegate {
             vUp.post(tap: .cgSessionEventTap)
             cmdUp.post(tap: .cgSessionEventTap)
         }
+    }
+
+    func requestAllAppsPermission() {
+        closeAll()
+        _ = PastePermission.requestAllAppsAccess()
     }
 
     func requestAccessibilityPermission() {

@@ -12,6 +12,7 @@ struct ContentView: View {
     var onClose: () -> Void = { NSApp.keyWindow?.orderOut(nil) }
     var onPaste: () -> Bool = { false }
     var onRequestAccessibility: () -> Void = {}
+    var onRequestAllApps: () -> Void = {}
     var onOpenLoginItems: () -> Void = {}
     var onRevealApp: () -> Void = {}
 
@@ -474,13 +475,24 @@ struct ContentView: View {
                 Text("Copied! Allow ClipShelf to auto-paste:")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.orange)
-                Text("1. Click Open Settings -> click ClipShelf -> click (+) to add apps where you want auto-paste -> click Done.")
+                Text(PastePermission.supportsPerTargetControl
+                     ? "Click Allow All Apps for one-time access across every app, or set this app to Always in Open Settings."
+                     : "1. Click Open Settings -> turn ClipShelf ON.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 6) {
-                    Button("Open Settings") { onRequestAccessibility() }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.mini)
+                    if PastePermission.supportsPerTargetControl && !ui.allAppsPasteAllowed {
+                        Button("Allow All Apps") { onRequestAllApps() }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                        Button("Open Settings") { onRequestAccessibility() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                    } else {
+                        Button("Open Settings") { onRequestAccessibility() }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.mini)
+                    }
                     Button("Show App") { onRevealApp() }
                         .buttonStyle(.bordered)
                         .controlSize(.mini)
@@ -656,23 +668,31 @@ struct ContentView: View {
             .scrollContentBackground(.hidden)
 
             if ui.autoPaste {
-                let allowed = CGPreflightPostEventAccess() || AXIsProcessTrusted()
                 VStack(alignment: .leading, spacing: 6) {
                     HStack(spacing: 6) {
-                        Text(allowed ? "Auto-paste: Ready" : "Auto-paste permission needed")
+                        Text(ui.allAppsPasteAllowed
+                             ? "Auto-paste: Ready (All Apps)"
+                             : (ui.pastePermissionGranted ? "Auto-paste: Per-App" : "Auto-paste permission needed"))
                             .font(.caption)
-                            .foregroundStyle(allowed ? AnyShapeStyle(.green) : AnyShapeStyle(.orange))
+                            .foregroundStyle(ui.allAppsPasteAllowed ? AnyShapeStyle(.green) : AnyShapeStyle(.orange))
                         Spacer()
-                        Button(allowed ? "Manage Apps" : "Open Settings") { onRequestAccessibility() }
+                        if PastePermission.supportsPerTargetControl && !ui.allAppsPasteAllowed {
+                            Button("Allow All Apps") { onRequestAllApps() }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                        }
+                        Button(ui.pastePermissionGranted ? "Manage Apps" : "Open Settings") { onRequestAccessibility() }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-                        if !allowed {
+                        if !ui.pastePermissionGranted {
                             Button("Show App") { onRevealApp() }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                         }
                     }
-                    Text("Opens System & App Protection Override (or Accessibility). Click ClipShelf -> click (+) to add apps -> Done.")
+                    Text(PastePermission.supportsPerTargetControl
+                         ? "Use Allow All Apps once so every app works automatically, or set apps from Ask First to Always in Manage Apps."
+                         : "Opens Accessibility settings. Toggle ClipShelf ON to enable click-to-paste.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -748,31 +768,46 @@ struct ContentView: View {
             VStack(spacing: 10) {
                 // 1. Auto-Paste Permission (System & App Protection Override / Accessibility)
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: ui.pastePermissionGranted ? "checkmark.circle.fill" : "hand.raised.circle.fill")
+                    Image(systemName: ui.allAppsPasteAllowed ? "checkmark.circle.fill" : "hand.raised.circle.fill")
                         .font(.title3)
-                        .foregroundStyle(ui.pastePermissionGranted ? .green : .orange)
+                        .foregroundStyle(ui.allAppsPasteAllowed ? .green : (ui.pastePermissionGranted ? Color.accentColor : .orange))
                     VStack(alignment: .leading, spacing: 6) {
                         HStack {
                             Text("1. Auto-Paste Permission")
                                 .font(.subheadline.weight(.semibold))
                             Spacer()
-                            Text(ui.pastePermissionGranted ? "Allowed" : "Required")
+                            Text(ui.allAppsPasteAllowed
+                                 ? "Allowed (All Apps)"
+                                 : (ui.pastePermissionGranted ? "Partial (Per-App)" : "Required"))
                                 .font(.caption2.weight(.medium))
-                                .foregroundStyle(ui.pastePermissionGranted ? .green : .orange)
+                                .foregroundStyle(ui.allAppsPasteAllowed ? .green : (ui.pastePermissionGranted ? Color.accentColor : .orange))
                         }
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("1. Click Open Settings below (opens System & App Protection Override).")
-                            Text("2. Click ClipShelf in the list.")
-                            Text("3. Click (+) to add apps where you want to paste (e.g. Chrome, WhatsApp, Notes), or allow all apps -> click Done.")
-                            Text("   (On older macOS: simply toggle ClipShelf ON in Accessibility.)")
-                                .foregroundStyle(.tertiary)
+                        if PastePermission.supportsPerTargetControl {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("• Automatic (Recommended): Click Allow All Apps below and approve once so ClipShelf can paste into every app.")
+                                Text("• Manual per-app: Click Open Settings -> click ClipShelf -> change apps from Ask First to Always -> Done.")
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        } else {
+                            Text("Click Open Settings below and turn ClipShelf ON in Accessibility.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
                         }
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
                         HStack(spacing: 6) {
-                            Button("Open Settings") { onRequestAccessibility() }
-                                .buttonStyle(.borderedProminent)
-                                .controlSize(.small)
+                            if PastePermission.supportsPerTargetControl && !ui.allAppsPasteAllowed {
+                                Button("Allow All Apps") { onRequestAllApps() }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
+                                Button("Open Settings") { onRequestAccessibility() }
+                                    .buttonStyle(.bordered)
+                                    .controlSize(.small)
+                            } else {
+                                Button("Open Settings") { onRequestAccessibility() }
+                                    .buttonStyle(.borderedProminent)
+                                    .controlSize(.small)
+                            }
                             Button("Show App") { onRevealApp() }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
@@ -1181,6 +1216,7 @@ final class MenuState: ObservableObject {
     @Published var login = false
     @Published var loginNeedsApproval = false
     @Published var pastePermissionGranted = false
+    @Published var allAppsPasteAllowed = false
     @Published var busy = false
     @Published var notice = ""
     @Published var needsAccessibilityPrompt = false
@@ -1268,7 +1304,8 @@ final class MenuState: ObservableObject {
     }
 
     func refresh() {
-        pastePermissionGranted = CGPreflightPostEventAccess() || AXIsProcessTrusted()
+        pastePermissionGranted = PastePermission.isAnyPasteAllowed()
+        allAppsPasteAllowed = PastePermission.isAllAppsAllowed()
         let status = SMAppService.mainApp.status
         login = status == .enabled || status == .requiresApproval
         loginNeedsApproval = (status == .requiresApproval)

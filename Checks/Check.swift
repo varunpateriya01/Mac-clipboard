@@ -244,6 +244,11 @@ struct Check {
             precondition(updater.updateAvailable && !updater.remoteCommit.isEmpty && updater.remoteCommit != sha1)
         }
 
+        // Verify PastePermission queries do not crash across SDK versions.
+        _ = PastePermission.supportsPerTargetControl
+        _ = PastePermission.isAllAppsAllowed()
+        _ = PastePermission.canPostEvents(to: "com.apple.TextEdit")
+
         print("PASS (all 8 ClipShelf check suites passed)")
     }
 }
