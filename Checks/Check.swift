@@ -220,14 +220,23 @@ struct Check {
             rev1.waitUntilExit()
             let sha1 = String(data: p1.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)!.trimmingCharacters(in: .whitespacesAndNewlines)
 
+            let updater = AppUpdater(buildInfo: AppUpdater.BuildInfo(repoPath: work.path, branch: "main", commit: sha1))
+            updater.startAutoChecking(interval: 0.15, initialDelay: 0.02)
+            defer { updater.stopAutoChecking() }
+
+            // Wait for initial check (up to date), then push v2 without calling checkForUpdates manually.
+            for _ in 0..<20 {
+                if !updater.remoteCommit.isEmpty { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            precondition(!updater.updateAvailable)
+
             try "v2".write(to: work.appendingPathComponent("file.txt"), atomically: true, encoding: .utf8)
             git(["add", "."], cwd: work)
             git(["commit", "-m", "v2"], cwd: work)
             git(["push", "origin", "main"], cwd: work)
 
-            let updater = AppUpdater(buildInfo: AppUpdater.BuildInfo(repoPath: work.path, branch: "main", commit: sha1))
-            updater.checkForUpdates(force: true)
-            for _ in 0..<40 {
+            for _ in 0..<80 {
                 if updater.updateAvailable { break }
                 try await Task.sleep(for: .milliseconds(50))
             }

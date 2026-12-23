@@ -17,6 +17,7 @@ struct ClipShelfApp: App {
                 onClose: { agent.closeAll() },
                 onPaste: { agent.pasteIntoActiveApp() },
                 onRequestAccessibility: { agent.requestAccessibilityPermission() },
+                onOpenLoginItems: { agent.openLoginItemsSettings() },
                 onRevealApp: { agent.revealAppInFinder() }
             )
         } label: {
@@ -31,18 +32,30 @@ private struct MenuBarIcon: View {
     @ObservedObject var updater: AppUpdater
 
     var body: some View {
-        Image(systemName: updater.updateAvailable ? "arrow.down.circle.fill" : (monitor.isPaused ? "pause.circle" : "doc.on.clipboard"))
-            .accessibilityLabel(updater.updateAvailable ? "ClipShelf (Update Available)" : "ClipShelf")
+        Group {
+            if updater.updateAvailable {
+                Label("Update", systemImage: "arrow.down.circle.fill")
+                    .labelStyle(.titleAndIcon)
+            } else {
+                Image(systemName: monitor.isPaused ? "pause.circle" : "doc.on.clipboard")
+            }
+        }
+        .accessibilityLabel(updater.updateAvailable ? "ClipShelf (Update Available)" : "ClipShelf")
     }
 }
 
-private final class Popup: NSPanel {
+final class Popup: NSPanel {
     var onHide: (() -> Void)?
-    override var canBecomeKey: Bool { true }
+    var allowKey = true
+    var suppressHideCallback = false
+
+    override var canBecomeKey: Bool { allowKey }
     override func cancelOperation(_ sender: Any?) { orderOut(nil) }
     override func orderOut(_ sender: Any?) {
         super.orderOut(sender)
-        onHide?()
+        if !suppressHideCallback {
+            onHide?()
+        }
     }
 }
 
@@ -71,6 +84,7 @@ final class Agent: NSObject, NSApplicationDelegate {
         window.isOpaque = false
         window.backgroundColor = .clear
         window.level = .floating
+        window.becomesKeyOnlyIfNeeded = true
         window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
         window.onHide = { [weak self] in
             self?.removeOutsideClickMonitor()
@@ -86,6 +100,7 @@ final class Agent: NSObject, NSApplicationDelegate {
                 onClose: { [weak self] in self?.closeAll() },
                 onPaste: { [weak self] in self?.pasteIntoActiveApp() ?? false },
                 onRequestAccessibility: { [weak self] in self?.requestAccessibilityPermission() },
+                onOpenLoginItems: { [weak self] in self?.openLoginItemsSettings() },
                 onRevealApp: { [weak self] in self?.revealAppInFinder() }
             )
         )
@@ -98,9 +113,7 @@ final class Agent: NSObject, NSApplicationDelegate {
         ui.syncSettings(to: monitor)
         rememberFrontmostExternalApp()
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
-            self?.updater.checkForUpdates()
-        }
+        updater.startAutoChecking()
 
         // Event-driven tracking of the last active external app (0% polling energy).
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -178,6 +191,7 @@ final class Agent: NSObject, NSApplicationDelegate {
         ui.isVisible = true
         monitor.setWindowVisible(true)
         ui.focusRequest = UUID()
+        panel.allowKey = true
         panel.makeKeyAndOrderFront(nil)
         installOutsideClickMonitor()
     }
@@ -220,17 +234,32 @@ final class Agent: NSObject, NSApplicationDelegate {
             rememberFrontmostExternalApp()
         }
         let targetApp = lastExternalApp
-        if ui.closeOnCopy {
-            closeAll()
-        }
+        let keepOpen = panel.isVisible && !ui.closeOnCopy
 
-        if let targetApp {
-            if NSApp.isActive {
-                if #available(macOS 14.0, *) {
-                    NSApp.yieldActivation(to: targetApp)
+        if keepOpen {
+            // Yield key-window status back to the message box without hiding/reopening the panel.
+            panel.allowKey = false
+            if panel.isKeyWindow {
+                NSApp.activate(ignoringOtherApps: true)
+                if let targetApp {
+                    if #available(macOS 14.0, *) {
+                        NSApp.yieldActivation(to: targetApp)
+                    }
+                    targetApp.activate()
                 }
+            } else if let targetApp, !targetApp.isActive {
+                targetApp.activate()
             }
-            targetApp.activate()
+        } else {
+            closeAll()
+            if let targetApp {
+                if NSApp.isActive {
+                    if #available(macOS 14.0, *) {
+                        NSApp.yieldActivation(to: targetApp)
+                    }
+                }
+                targetApp.activate()
+            }
         }
 
         guard canPostEvents() else {
@@ -242,7 +271,7 @@ final class Agent: NSObject, NSApplicationDelegate {
     }
 
     private func dispatchPasteWhenActive(targetApp: NSRunningApplication?, attemptsRemaining: Int) {
-        if let targetApp, !targetApp.isActive, attemptsRemaining > 0 {
+        if (panel.isKeyWindow || (targetApp != nil && targetApp?.isActive == false)), attemptsRemaining > 0 {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.025) { [weak self] in
                 self?.dispatchPasteWhenActive(targetApp: targetApp, attemptsRemaining: attemptsRemaining - 1)
             }
@@ -271,7 +300,16 @@ final class Agent: NSObject, NSApplicationDelegate {
     func requestAccessibilityPermission() {
         closeAll()
         _ = CGRequestPostEventAccess()
+        // Note: on macOS 27.3+, Privacy_Accessibility opens "System & App Protection Override"
+        // (whereas Privacy_AccessibilityApps opens the screen-reader-only Accessibility pane).
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openLoginItemsSettings() {
+        closeAll()
+        if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
             NSWorkspace.shared.open(url)
         }
     }
@@ -282,6 +320,7 @@ final class Agent: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        updater.stopAutoChecking()
         removeOutsideClickMonitor()
         if let activationObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(activationObserver)

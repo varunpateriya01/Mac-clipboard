@@ -12,6 +12,7 @@ struct ContentView: View {
     var onClose: () -> Void = { NSApp.keyWindow?.orderOut(nil) }
     var onPaste: () -> Bool = { false }
     var onRequestAccessibility: () -> Void = {}
+    var onOpenLoginItems: () -> Void = {}
     var onRevealApp: () -> Void = {}
 
     private var results: [ClipboardItem] {
@@ -412,6 +413,22 @@ struct ContentView: View {
                 .foregroundStyle(Color.accentColor)
                 .padding(.horizontal, 12)
                 .padding(.top, 4)
+        } else if updater.updateAvailable && updater.errorMessage.isEmpty {
+            HStack(spacing: 6) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .foregroundStyle(Color.accentColor)
+                Text("New update ready (\(String(updater.remoteCommit.prefix(7)))).")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Update Now") {
+                    updater.installUpdate()
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.mini)
+            }
+            .padding(.horizontal, 12)
+            .padding(.top, 4)
         }
         if monitor.storageError {
             Text("History could not sync. Check storage or clear history to reset.")
@@ -429,13 +446,10 @@ struct ContentView: View {
         }
         if ui.needsAccessibilityPrompt {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Copied! One-time setup for click-to-paste:")
+                Text("Copied! Allow ClipShelf to auto-paste:")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.orange)
-                Text("1. Click Open Settings (or System Settings → Privacy & Security → Accessibility).")
-                    .font(.caption2)
-                    .foregroundStyle(.secondary)
-                Text("2. If an old ClipShelf entry exists, remove it with (-), then click (+) to add ~/Applications/ClipShelf.app and turn it ON. Make it permanent in System & App Protection Override if asked.")
+                Text("1. Click Open Settings -> click ClipShelf -> click (+) to add apps where you want auto-paste -> click Done.")
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 HStack(spacing: 6) {
@@ -619,26 +633,21 @@ struct ContentView: View {
             if ui.autoPaste {
                 let allowed = CGPreflightPostEventAccess() || AXIsProcessTrusted()
                 VStack(alignment: .leading, spacing: 6) {
-                    HStack {
-                        Text(allowed ? "Accessibility: Allowed (auto-paste ready)" : "Accessibility needed for auto-paste")
+                    HStack(spacing: 6) {
+                        Text(allowed ? "Auto-paste: Ready" : "Auto-paste permission needed")
                             .font(.caption)
                             .foregroundStyle(allowed ? AnyShapeStyle(.green) : AnyShapeStyle(.orange))
                         Spacer()
+                        Button(allowed ? "Manage Apps" : "Open Settings") { onRequestAccessibility() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
                         if !allowed {
-                            Button("Open Settings") { onRequestAccessibility() }
-                                .buttonStyle(.bordered)
-                                .controlSize(.small)
                             Button("Show App") { onRevealApp() }
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                         }
                     }
-                    if !allowed {
-                        Text("Turn ClipShelf ON in Privacy & Security → Accessibility (or drag ClipShelf.app in).")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    Text("Tip: If macOS shows “Allow Until Tomorrow”, make it permanent in Privacy & Security → System & App Protection Override → ClipShelf.")
+                    Text("Opens System & App Protection Override (or Accessibility). Click ClipShelf -> click (+) to add apps -> Done.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }
@@ -702,60 +711,79 @@ struct ContentView: View {
     }
 
     private var firstRunOnboardingView: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            VStack(alignment: .leading, spacing: 4) {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 3) {
                 Text("Welcome to ClipShelf")
                     .font(.title3.weight(.bold))
-                Text("Allow these permissions once so ⌥⌘V and click-to-paste work smoothly across your apps.")
+                Text("Enable these once so ⌥⌘V and click-to-paste work smoothly.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             VStack(spacing: 10) {
+                // 1. Auto-Paste Permission (System & App Protection Override / Accessibility)
                 HStack(alignment: .top, spacing: 10) {
                     Image(systemName: ui.pastePermissionGranted ? "checkmark.circle.fill" : "hand.raised.circle.fill")
                         .font(.title3)
                         .foregroundStyle(ui.pastePermissionGranted ? .green : .orange)
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 6) {
                         HStack {
-                            Text("1. Accessibility & App Control (One-Time Setup)")
+                            Text("1. Auto-Paste Permission")
                                 .font(.subheadline.weight(.semibold))
                             Spacer()
-                            Text(ui.pastePermissionGranted ? "Allowed" : "Action needed")
+                            Text(ui.pastePermissionGranted ? "Allowed" : "Required")
                                 .font(.caption2.weight(.medium))
                                 .foregroundStyle(ui.pastePermissionGranted ? .green : .orange)
                         }
-                        Text("1. Click Open Settings (or open System Settings → Privacy & Security → Accessibility).")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text("2. If an old ClipShelf entry is listed, select it and click (-) to remove it, then click (+) to add ~/Applications/ClipShelf.app and toggle it ON.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        Text("3. If macOS asks “Allow Until Tomorrow”, make it permanent in Privacy & Security → System & App Protection Override → ClipShelf.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                        if !ui.pastePermissionGranted {
-                            HStack(spacing: 6) {
-                                Button("Open Settings") { onRequestAccessibility() }
-                                    .buttonStyle(.borderedProminent)
-                                    .controlSize(.small)
-                                Button("Show App") { onRevealApp() }
-                                    .buttonStyle(.bordered)
-                                    .controlSize(.small)
-                            }
-                            .padding(.top, 2)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("1. Click Open Settings below (opens System & App Protection Override).")
+                            Text("2. Click ClipShelf in the list.")
+                            Text("3. Click (+) to add apps where you want to paste (e.g. Chrome, WhatsApp, Notes), or allow all apps -> click Done.")
+                            Text("   (On older macOS: simply toggle ClipShelf ON in Accessibility.)")
+                                .foregroundStyle(.tertiary)
+                        }
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        HStack(spacing: 6) {
+                            Button("Open Settings") { onRequestAccessibility() }
+                                .buttonStyle(.borderedProminent)
+                                .controlSize(.small)
+                            Button("Show App") { onRevealApp() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
                         }
                     }
                 }
                 .padding(10)
                 .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+
+                // 2. Launch at Login (only if approval is needed)
+                if ui.loginNeedsApproval {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "power.circle.fill")
+                            .font(.title3)
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("2. Launch at Login")
+                                .font(.subheadline.weight(.semibold))
+                            Text("1. Click Open Login Items below.\n2. Find ClipShelf under Allow in the Background and toggle it ON.")
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                            Button("Open Login Items") { onOpenLoginItems() }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                        }
+                    }
+                    .padding(10)
+                    .background(.primary.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
+                }
             }
 
             Spacer()
 
             HStack {
                 if !ui.pastePermissionGranted {
-                    Button("Continue in Copy-Only Mode") {
+                    Button("Use Copy-Only") {
                         ui.autoPaste = false
                         ui.hasCompletedSetup = true
                         ui.focusRequest = UUID()
@@ -770,7 +798,7 @@ struct ContentView: View {
                 .buttonStyle(.borderedProminent)
             }
         }
-        .padding(16)
+        .padding(14)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
@@ -1055,6 +1083,17 @@ struct ContentView: View {
     }
 }
 
+private final class ClickableSearchField: NSTextField {
+    override func mouseDown(with event: NSEvent) {
+        if let popup = window as? Popup {
+            popup.allowKey = true
+            popup.makeKeyAndOrderFront(nil)
+            popup.makeFirstResponder(self)
+        }
+        super.mouseDown(with: event)
+    }
+}
+
 private struct SearchTextField: NSViewRepresentable {
     @Binding var text: String
     let placeholder: String
@@ -1063,7 +1102,7 @@ private struct SearchTextField: NSViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator(self) }
 
     func makeNSView(context: Context) -> NSTextField {
-        let field = NSTextField()
+        let field = ClickableSearchField()
         field.isBordered = false
         field.drawsBackground = false
         field.focusRingType = .none
@@ -1111,6 +1150,7 @@ final class MenuState: ObservableObject {
     private static let setupCompletedKey = "ClipShelfDidCompleteSetup"
 
     @Published var login = false
+    @Published var loginNeedsApproval = false
     @Published var pastePermissionGranted = false
     @Published var busy = false
     @Published var notice = ""
@@ -1202,6 +1242,7 @@ final class MenuState: ObservableObject {
         pastePermissionGranted = CGPreflightPostEventAccess() || AXIsProcessTrusted()
         let status = SMAppService.mainApp.status
         login = status == .enabled || status == .requiresApproval
+        loginNeedsApproval = (status == .requiresApproval)
         notice = status == .requiresApproval ? "Approve ClipShelf in System Settings → Login Items." : (LoginStartup.failure ?? "")
     }
 
