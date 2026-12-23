@@ -28,11 +28,15 @@ The installer builds, installs, and opens ClipShelf. Look for the clipboard icon
 
 History is stored locally without encryption (`0700`/`0600` POSIX permissions) in `~/Library/Application Support/ClipShelf/` (existing `SimpleClipboard` history is migrated automatically on first launch). Auto-pasting directly into another app requires macOS **Accessibility** permission; if macOS shows **"Allow Until Tomorrow"**, you can make it permanent under **System Settings → Privacy & Security → System & App Protection Override → ClipShelf** (or switch off **Paste directly on click** for copy-only mode).
 
-## Development & Tests
+### Development & Tests
 
 ```sh
 sh test.sh
 sh build.sh
 ```
+
+## Updating
+
+When a collaborator pushes new code to GitHub, ClipShelf checks the remote branch periodically (via `git ls-remote`, without API rate limits) and shows an **Update** button right in the header bar. Clicking **Update** runs `git pull --ff-only` and reinstalls `~/Applications/ClipShelf.app` automatically (you can also trigger **Check Updates** in the gear menu).
 
 [Need help with setup or permissions?](TROUBLESHOOTING.md)

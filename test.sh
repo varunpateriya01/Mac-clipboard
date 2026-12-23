@@ -8,6 +8,7 @@ trap 'rm -rf "$tmp_dir"' EXIT
 echo "Running ClipShelf core checks..."
 swiftc -parse-as-library \
     Checks/Check.swift \
+    Sources/ClipShelfCore/AppUpdater.swift \
     Sources/ClipShelfCore/ClipboardItem.swift \
     Sources/ClipShelfCore/ClipboardStore.swift \
     Sources/ClipShelfCore/ClipboardMonitor.swift \

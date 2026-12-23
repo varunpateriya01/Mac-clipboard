@@ -8,6 +8,7 @@ import SwiftUI
 struct ContentView: View {
     @ObservedObject var monitor: ClipboardMonitor
     @ObservedObject var ui: MenuState
+    @ObservedObject var updater: AppUpdater
     var onClose: () -> Void = { NSApp.keyWindow?.orderOut(nil) }
     var onPaste: () -> Bool = { false }
     var onRequestAccessibility: () -> Void = {}
@@ -94,6 +95,7 @@ struct ContentView: View {
             ui.refresh()
             ui.syncSettings(to: monitor)
             monitor.expireIfNeeded()
+            updater.checkForUpdates()
             if ui.pastePermissionGranted {
                 ui.needsAccessibilityPrompt = false
                 if ui.notice.contains("Accessibility") { ui.notice = "" }
@@ -227,6 +229,19 @@ struct ContentView: View {
             }
 
             Spacer()
+
+            if updater.updateAvailable {
+                Button {
+                    updater.installUpdate()
+                } label: {
+                    Label(updater.isUpdating ? "Updating..." : "Update", systemImage: "arrow.down.circle.fill")
+                        .font(.caption.weight(.semibold))
+                }
+                .buttonStyle(.borderedProminent)
+                .controlSize(.small)
+                .disabled(updater.isUpdating)
+                .help("Pull latest code from GitHub and relaunch ClipShelf")
+            }
 
             if ui.hasCompletedSetup {
                 Button {
@@ -384,6 +399,20 @@ struct ContentView: View {
 
     @ViewBuilder
     private var statusBanners: some View {
+        if !updater.errorMessage.isEmpty {
+            Text(updater.errorMessage)
+                .font(.caption)
+                .foregroundStyle(.orange)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+        }
+        if !updater.statusMessage.isEmpty && updater.isUpdating {
+            Text(updater.statusMessage)
+                .font(.caption)
+                .foregroundStyle(Color.accentColor)
+                .padding(.horizontal, 12)
+                .padding(.top, 4)
+        }
         if monitor.storageError {
             Text("History could not sync. Check storage or clear history to reset.")
                 .font(.caption)
@@ -616,6 +645,41 @@ struct ContentView: View {
             }
 
             Spacer()
+
+            if updater.isConfigured {
+                Divider()
+                HStack(spacing: 8) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(updater.installedCommit.isEmpty ? "Updates" : "Build \(String(updater.installedCommit.prefix(7)))")
+                            .font(.caption.weight(.medium))
+                        if !updater.errorMessage.isEmpty {
+                            Text(updater.errorMessage)
+                                .font(.caption2)
+                                .foregroundStyle(.orange)
+                        } else if !updater.statusMessage.isEmpty {
+                            Text(updater.statusMessage)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer()
+                    if updater.updateAvailable {
+                        Button(updater.isUpdating ? "Updating..." : "Update Now") {
+                            updater.installUpdate()
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.small)
+                        .disabled(updater.isUpdating)
+                    } else {
+                        Button(updater.isChecking ? "Checking..." : "Check Updates") {
+                            updater.checkForUpdates(force: true)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .disabled(updater.isChecking || updater.isUpdating)
+                    }
+                }
+            }
 
             HStack {
                 Button("Reopen Setup Guide") {

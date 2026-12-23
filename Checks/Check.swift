@@ -180,6 +180,60 @@ struct Check {
             precondition(monitor.items.isEmpty)
         }
 
-        print("PASS (all 7 ClipShelf check suites passed)")
+        // 8. AppUpdater detects newer remote commit on a local bare repo
+        do {
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("Check8-\(UUID().uuidString)")
+            defer { try? FileManager.default.removeItem(at: root) }
+            let bare = root.appendingPathComponent("origin.git")
+            let work = root.appendingPathComponent("work")
+            try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
+
+            func git(_ args: [String], cwd: URL) {
+                let p = Process()
+                p.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+                p.currentDirectoryURL = cwd
+                p.arguments = args
+                p.standardOutput = Pipe()
+                p.standardError = Pipe()
+                try! p.run()
+                p.waitUntilExit()
+                precondition(p.terminationStatus == 0)
+            }
+
+            git(["init", "--bare", bare.path], cwd: root)
+            git(["clone", bare.path, work.path], cwd: root)
+            git(["config", "user.name", "Test"], cwd: work)
+            git(["config", "user.email", "test@example.com"], cwd: work)
+            try "v1".write(to: work.appendingPathComponent("file.txt"), atomically: true, encoding: .utf8)
+            git(["add", "."], cwd: work)
+            git(["commit", "-m", "init"], cwd: work)
+            git(["branch", "-M", "main"], cwd: work)
+            git(["push", "-u", "origin", "main"], cwd: work)
+
+            let rev1 = Process()
+            rev1.executableURL = URL(fileURLWithPath: "/usr/bin/git")
+            rev1.currentDirectoryURL = work
+            rev1.arguments = ["rev-parse", "HEAD"]
+            let p1 = Pipe()
+            rev1.standardOutput = p1
+            try rev1.run()
+            rev1.waitUntilExit()
+            let sha1 = String(data: p1.fileHandleForReading.readDataToEndOfFile(), encoding: .utf8)!.trimmingCharacters(in: .whitespacesAndNewlines)
+
+            try "v2".write(to: work.appendingPathComponent("file.txt"), atomically: true, encoding: .utf8)
+            git(["add", "."], cwd: work)
+            git(["commit", "-m", "v2"], cwd: work)
+            git(["push", "origin", "main"], cwd: work)
+
+            let updater = AppUpdater(buildInfo: AppUpdater.BuildInfo(repoPath: work.path, branch: "main", commit: sha1))
+            updater.checkForUpdates(force: true)
+            for _ in 0..<40 {
+                if updater.updateAvailable { break }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            precondition(updater.updateAvailable && !updater.remoteCommit.isEmpty && updater.remoteCommit != sha1)
+        }
+
+        print("PASS (all 8 ClipShelf check suites passed)")
     }
 }

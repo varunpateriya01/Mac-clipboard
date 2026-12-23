@@ -13,13 +13,14 @@ struct ClipShelfApp: App {
             ContentView(
                 monitor: agent.monitor,
                 ui: agent.ui,
+                updater: agent.updater,
                 onClose: { agent.closeAll() },
                 onPaste: { agent.pasteIntoActiveApp() },
                 onRequestAccessibility: { agent.requestAccessibilityPermission() },
                 onRevealApp: { agent.revealAppInFinder() }
             )
         } label: {
-            MenuBarIcon(monitor: agent.monitor)
+            MenuBarIcon(monitor: agent.monitor, updater: agent.updater)
         }
         .menuBarExtraStyle(.window)
     }
@@ -27,10 +28,11 @@ struct ClipShelfApp: App {
 
 private struct MenuBarIcon: View {
     @ObservedObject var monitor: ClipboardMonitor
+    @ObservedObject var updater: AppUpdater
 
     var body: some View {
-        Image(systemName: monitor.isPaused ? "pause.circle" : "doc.on.clipboard")
-            .accessibilityLabel(monitor.isPaused ? "ClipShelf (Paused)" : "ClipShelf")
+        Image(systemName: updater.updateAvailable ? "arrow.down.circle.fill" : (monitor.isPaused ? "pause.circle" : "doc.on.clipboard"))
+            .accessibilityLabel(updater.updateAvailable ? "ClipShelf (Update Available)" : "ClipShelf")
     }
 }
 
@@ -56,6 +58,7 @@ private final class Popup: NSPanel {
 final class Agent: NSObject, NSApplicationDelegate {
     let monitor = ClipboardMonitor()
     let ui = MenuState()
+    let updater = AppUpdater()
     private var hotKey: EventHotKeyRef?
     private var handler: EventHandlerRef?
     private var activationObserver: NSObjectProtocol?
@@ -85,6 +88,7 @@ final class Agent: NSObject, NSApplicationDelegate {
             rootView: ContentView(
                 monitor: monitor,
                 ui: ui,
+                updater: updater,
                 onClose: { [weak self] in self?.closeAll() },
                 onPaste: { [weak self] in self?.pasteIntoActiveApp() ?? false },
                 onRequestAccessibility: { [weak self] in self?.requestAccessibilityPermission() },
@@ -99,6 +103,10 @@ final class Agent: NSObject, NSApplicationDelegate {
         LoginStartup.configure()
         ui.syncSettings(to: monitor)
         rememberFrontmostExternalApp()
+
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            self?.updater.checkForUpdates()
+        }
 
         // Event-driven tracking of the last active external app (0% polling energy).
         activationObserver = NSWorkspace.shared.notificationCenter.addObserver(
@@ -165,6 +173,7 @@ final class Agent: NSObject, NSApplicationDelegate {
         rememberFrontmostExternalApp()
         monitor.poll()
         monitor.expireIfNeeded()
+        updater.checkForUpdates()
         if let screen = NSScreen.screens.first(where: { $0.frame.contains(NSEvent.mouseLocation) }) ?? NSScreen.main {
             let frame = screen.visibleFrame
             panel.setFrameOrigin(NSPoint(
