@@ -225,8 +225,13 @@ final class Agent: NSObject, NSApplicationDelegate {
         }
     }
 
-    func canPostEvents() -> Bool {
-        CGPreflightPostEventAccess() || AXIsProcessTrusted()
+    func canPostEvents(to targetApp: NSRunningApplication? = nil) -> Bool {
+        if #available(macOS 27.3, *), let bundleID = targetApp?.bundleIdentifier {
+            return AXIsProcessTrustedWithOptions([
+                kAXTrustedCheckOptionTargetBundleIdentifier: bundleID
+            ] as CFDictionary)
+        }
+        return CGPreflightPostEventAccess() || AXIsProcessTrusted()
     }
 
     func pasteIntoActiveApp() -> Bool {
@@ -234,6 +239,9 @@ final class Agent: NSObject, NSApplicationDelegate {
             rememberFrontmostExternalApp()
         }
         let targetApp = lastExternalApp
+        guard canPostEvents(to: targetApp) else {
+            return false
+        }
         let keepOpen = panel.isVisible && !ui.closeOnCopy
 
         if keepOpen {
@@ -260,10 +268,6 @@ final class Agent: NSObject, NSApplicationDelegate {
                 }
                 targetApp.activate()
             }
-        }
-
-        guard canPostEvents() else {
-            return false
         }
 
         dispatchPasteWhenActive(targetApp: targetApp, attemptsRemaining: 12)
