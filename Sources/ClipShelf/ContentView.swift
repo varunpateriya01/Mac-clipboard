@@ -111,6 +111,20 @@ struct ContentView: View {
             ui.dismissOverlays()
             removeKeyMonitor()
         }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            ui.refresh()
+            if ui.pastePermissionGranted {
+                ui.needsAccessibilityPrompt = false
+            }
+        }
+        .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.accessibility.api"))) { _ in
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+                ui.refresh()
+                if ui.pastePermissionGranted {
+                    ui.needsAccessibilityPrompt = false
+                }
+            }
+        }
         .onChange(of: ui.focusRequest) { _, _ in
             ui.isVisible = true
             monitor.setWindowVisible(true)
@@ -246,7 +260,18 @@ struct ContentView: View {
 
             if ui.hasCompletedSetup {
                 Button {
-                    if ui.autoPaste && !ui.pastePermissionGranted {
+                    if !ui.autoPaste {
+                        ui.refresh()
+                        if ui.pastePermissionGranted {
+                            ui.autoPaste = true
+                            ui.needsAccessibilityPrompt = false
+                            ui.feedback = "Auto-Paste ON ✓"
+                            ui.event = UUID()
+                        } else {
+                            ui.showSettings = false
+                            ui.hasCompletedSetup = false
+                        }
+                    } else if !ui.pastePermissionGranted {
                         ui.needsAccessibilityPrompt = true
                     } else {
                         ui.showSettings.toggle()
@@ -264,7 +289,7 @@ struct ContentView: View {
                     .background(.primary.opacity(0.06), in: Capsule())
                 }
                 .buttonStyle(.plain)
-                .help("Paste mode status")
+                .help(!ui.autoPaste ? "Click to enable Auto-Paste" : "Paste mode status")
             }
 
             Button {
@@ -792,6 +817,10 @@ struct ContentView: View {
                 }
                 Spacer()
                 Button(ui.pastePermissionGranted ? "Continue to Clipboard" : "Continue Anyway") {
+                    if ui.pastePermissionGranted {
+                        ui.autoPaste = true
+                        ui.needsAccessibilityPrompt = false
+                    }
                     ui.hasCompletedSetup = true
                     ui.focusRequest = UUID()
                 }
